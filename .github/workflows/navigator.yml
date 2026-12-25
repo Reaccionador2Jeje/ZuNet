@@ -1,0 +1,13 @@
+name: Navigator
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev cmake
+      - run: cmake -S navigator -B navigator/build && cmake --build navigator/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zunet-navigator-linux
+          path: navigator/build/zunet-navigator

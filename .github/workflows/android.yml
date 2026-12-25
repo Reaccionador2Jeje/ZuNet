@@ -1,0 +1,57 @@
+name: ZuNet Android APK
+on:
+  push:
+    paths: ['android/**', 'src/**', 'Cargo.toml', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', 'src/**', 'Cargo.toml', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build
+      - run: cargo test --manifest-path android/native/Cargo.toml
+      - run: cargo build --manifest-path android/native/Cargo.toml --bin check_peer
+      - run: python3 android/native/tests/interop.py
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - run: cargo install cargo-ndk --locked
+      - name: Compile Rust JNI for both ABIs
+        working-directory: android/native
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          cargo ndk -t arm64-v8a -t x86_64 -p 24 -o ../app/src/main/jniLibs build --release --lib
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile APK and lint
+        run: gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
+      - name: Verify JNI libraries and APK signature
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          unzip -Z1 "$apk" | grep '^lib/arm64-v8a/libzunet_mobile.so$'
+          unzip -Z1 "$apk" | grep '^lib/x86_64/libzunet_mobile.so$'
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          cp "$apk" ZuNet-Navigator-Android-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZuNet-Navigator-Android
+          path: ZuNet-Navigator-Android-debug.apk
+          if-no-files-found: error

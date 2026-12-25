@@ -1,14 +1,11 @@
 use anyhow::{Result, anyhow};
 use futures::StreamExt;
 use libp2p::{identity, mdns, kad, identify, request_response as rr, swarm::{NetworkBehaviour, SwarmEvent}, PeerId, StreamProtocol, Multiaddr};
-use serde::{Serialize, Deserialize};
+mod wire;
+use wire::{Request, Response, PROTOCOL, MAX_FILE};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use std::{path::PathBuf, time::Duration, collections::HashMap};
 mod ipc;
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Request { path: String }
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Response { data: Vec<u8>, error: Option<String> }
 #[derive(NetworkBehaviour)]
 struct Behaviour {
     mdns: mdns::tokio::Behaviour,
@@ -32,8 +29,8 @@ async fn file(root: &PathBuf, path: &str) -> Result<Vec<u8>> {
     if !p.starts_with(root) || !tokio::fs::metadata(&p).await?.is_file() { return Err(anyhow!("invalid path")); }
     use tokio::io::AsyncReadExt;
     let mut b=Vec::new();
-    tokio::fs::File::open(p).await?.take(1024*1024+1).read_to_end(&mut b).await?;
-    if b.len()>1024*1024 { return Err(anyhow!("file too large")); }
+    tokio::fs::File::open(p).await?.take(MAX_FILE as u64+1).read_to_end(&mut b).await?;
+    if b.len()>MAX_FILE { return Err(anyhow!("file too large")); }
     Ok(b)
 }
 #[tokio::main]
@@ -48,7 +45,7 @@ async fn main() -> Result<()> {
             mdns: mdns::tokio::Behaviour::new(mdns::Config::default(),id)?,
             kad: kad::Behaviour::new(id,kad::store::MemoryStore::new(id)),
             identify: identify::Behaviour::new(identify::Config::new("/zunet/2".into(),k.public())),
-            files: rr::cbor::Behaviour::new([(StreamProtocol::new("/zunet/files/2"),rr::ProtocolSupport::Full)],rr::Config::default().with_request_timeout(Duration::from_secs(20))),
+            files: rr::cbor::Behaviour::new([(StreamProtocol::new(PROTOCOL),rr::ProtocolSupport::Full)],rr::Config::default().with_request_timeout(Duration::from_secs(20))),
         })
     })?.build();
     swarm.listen_on("/ip4/0.0.0.0/udp/0/quic-v1".parse()?)?;

@@ -1,0 +1,12 @@
+name: Native integration
+on: [push, pull_request]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build
+      - run: python3 tests/native_smoke.py
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev cmake
+      - run: cmake -S navigator -B navigator/build && cmake --build navigator/build

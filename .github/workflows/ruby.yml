@@ -1,0 +1,20 @@
+name: Ruby SDK
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem install minitest
+      - run: ruby sdk/ruby/test/test_zunet.rb
+      - run: ruby sdk/ruby/examples/app.rb /tmp/zunet-site
+      - run: |
+          python3 zunet.py serve /tmp/zunet-site --name atdev.zu &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          sleep 1
+          ruby -I sdk/ruby/lib sdk/ruby/bin/zunet-ruby get zu://atdev.zu | grep 'ZuNet by AtDev'
+      - run: cd sdk/ruby && gem build zunet.gemspec

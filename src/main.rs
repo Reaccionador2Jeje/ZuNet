@@ -3,7 +3,8 @@ use futures::StreamExt;
 use libp2p::{identity, mdns, kad, identify, request_response as rr, swarm::{NetworkBehaviour, SwarmEvent}, PeerId, StreamProtocol, Multiaddr};
 use serde::{Serialize, Deserialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::Duration, collections::HashMap};
+mod ipc;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Request { path: String }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,8 +54,38 @@ async fn main() -> Result<()> {
     swarm.listen_on("/ip4/0.0.0.0/udp/0/quic-v1".parse()?)?;
     swarm.behaviour_mut().kad.set_mode(Some(kad::Mode::Server));
     println!("ZuNet peer: {id}\nCommands: dial MULTIADDR | get PEER PATH | find PEER | peers | quit");
+    let (tx, mut rx)=tokio::sync::mpsc::channel(32);
+    let mut pending=HashMap::new();
+    let mut names: HashMap<String,PeerId>=HashMap::new();
+    let registry=PathBuf::from(args.get(3).map(String::as_str).unwrap_or("names.tsv"));
+    if let Ok(data)=std::fs::read_to_string(&registry) {
+        for line in data.lines() { if let Some((name,p))=line.split_once('\t') { if let Ok(p)=p.parse() { names.insert(name.into(),p); } } }
+    }
+    let socket=PathBuf::from(args.get(4).map(String::as_str).unwrap_or("zunet.sock"));
+    let _guard=ipc::start(&socket,tx)?;
     let mut lines=BufReader::new(tokio::io::stdin()).lines();
     loop { tokio::select! {
+        Some(cmd)=rx.recv()=> {
+            match cmd {
+                ipc::Command::Get{url,reply}=>{
+                    let Some((name,path))=ipc::parse_url(&url) else {let _=reply.send(Err("invalid URL".into()));continue;};
+                    let Some(peer)=names.get(name).copied() else {let _=reply.send(Err("unknown name".into()));continue;};
+                    if peer==id {let _=reply.send(file(&root,path).await.map_err(|e|e.to_string()));}
+                    else if pending.len()>=64 {let _=reply.send(Err("busy".into()));}
+                    else {let req=swarm.behaviour_mut().files.send_request(&peer,Request{path:path.into()});pending.insert(req,reply);}
+                },
+                ipc::Command::Register{name,peer,reply}=>{
+                    let result=(|| -> Result<Vec<u8>> {
+                        if !ipc::valid_name(&name){return Err(anyhow!("invalid name"));}
+                        let peer:PeerId=peer.parse()?;
+                        let mut next=names.clone();next.insert(name,peer);
+                        let data=next.iter().map(|(n,p)|format!("{n}\\t{p}\\n")).collect::<String>().replace("\\t","\t").replace("\\n","\n");
+                        let tmp=registry.with_extension("tmp");std::fs::write(&tmp,data)?;std::fs::rename(tmp,&registry)?;names=next;
+                        Ok(b"registered".to_vec())
+                    })();let _=reply.send(result.map_err(|e|e.to_string()));
+                },
+            }
+        },
         line=lines.next_line()=> {
             let Some(line)=line? else {break};
             let mut a=line.splitn(3,' ');
@@ -79,9 +110,13 @@ async fn main() -> Result<()> {
                     let response=match file(&root,&request.path).await {Ok(data)=>Response{data,error:None},Err(e)=>Response{data:vec![],error:Some(e.to_string())}};
                     let _=swarm.behaviour_mut().files.send_response(channel,response);
                 },
-                rr::Message::Response{response,..}=>if let Some(e)=response.error {eprintln!("{e}")} else {println!("{}",String::from_utf8_lossy(&response.data));},
+                rr::Message::Response{request_id,response}=>{
+                    if let Some(reply)=pending.remove(&request_id) {let _=reply.send(match response.error {Some(e)=>Err(e),None=>Ok(response.data)});}
+                    else if let Some(e)=response.error {eprintln!("{e}");} else {println!("{}",String::from_utf8_lossy(&response.data));}
+                },
             },
             SwarmEvent::Behaviour(BehaviourEvent::Kad(e))=>println!("{e:?}"),
+            SwarmEvent::Behaviour(BehaviourEvent::Files(rr::Event::OutboundFailure{request_id,error,..}))=>{if let Some(reply)=pending.remove(&request_id){let _=reply.send(Err(error.to_string()));}else{eprintln!("{error}");}},
             SwarmEvent::Behaviour(BehaviourEvent::Files(e))=>eprintln!("{e:?}"),
             _=>{},
         }

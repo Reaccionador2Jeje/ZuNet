@@ -1,0 +1,10 @@
+[package]
+name = "zunet"
+version = "0.2.0"
+edition = "2021"
+[dependencies]
+libp2p = { version = "0.54", features = ["tokio","quic","mdns","kad","identify","macros","request-response","cbor","ed25519"] }
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+anyhow = "1"

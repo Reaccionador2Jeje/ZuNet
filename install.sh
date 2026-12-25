@@ -12,6 +12,19 @@ case "$action" in
  install|update) ;;
  *) echo "Usage: install.sh [install|update|uninstall]" >&2; exit 2;;
 esac
+if [ -f "$HOME/.cargo/env" ]; then
+ . "$HOME/.cargo/env"
+fi
+if ! command -v rustc >/dev/null 2>&1 || ! rustc --version | awk '{split($2,v,"."); exit !(v[1]>1 || (v[1]==1 && v[2]>=88))}'; then
+ echo "[ZuNet] Rust 1.88 or newer required."
+ if command -v rustup >/dev/null 2>&1; then
+  rustup update stable
+  rustup default stable
+ else
+  echo "Install Rustup: https://rustup.rs/ and rerun this installer." >&2
+  exit 1
+ fi
+fi
 for cmd in git cargo rustc cmake c++ python3; do
  command -v "$cmd" >/dev/null 2>&1 || { echo "Missing dependency: $cmd" >&2; echo "Debian: sudo apt install git build-essential cmake qt6-base-dev python3; install stable Rust from rustup.rs" >&2; exit 1; }
 done

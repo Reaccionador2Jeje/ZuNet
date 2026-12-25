@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+require "zunet"
+case ARGV.shift
+when "get"
+  url = ARGV.fetch(0)
+  host = ARGV[1] || "127.0.0.1"
+  port = Integer(ARGV[2] || "7070")
+  STDOUT.binmode
+  STDOUT.write(ZuNet::Client.new(host: host, port: port).get(url))
+else
+  abort "Usage: zunet-ruby get zu://name.zu [host] [port]"
+end

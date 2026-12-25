@@ -1,0 +1,17 @@
+[package]
+name = "zunet-mobile"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+
+[lib]
+name = "zunet_mobile"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+libp2p = { version = "0.54", default-features = false, features = ["tokio", "quic", "request-response", "cbor", "ed25519"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+anyhow = "1"
+jni = "0.21"

@@ -1,0 +1,2 @@
+# ZuNet Navigator
+Native Qt6 rich-text browser for ZNP v1. Build with cmake -S navigator -B navigator/build && cmake --build navigator/build. Run Python server first: python3 zunet.py serve example --name atdev.zu. Open navigator/build/zunet-navigator and click Go. HTML subset only; no JavaScript, full CSS engine, distributed name resolution or Rust integration. Use trusted peers only. Installer: sh installer/install.sh (requires Rust, Qt6 development files, CMake and C++ compiler).

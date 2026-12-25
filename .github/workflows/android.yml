@@ -27,8 +27,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+      - name: Install Android SDK components
+        run: |
+          manager="$(command -v sdkmanager || true)"
+          if [ -z "$manager" ]; then manager="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"; fi
+          test -x "$manager"
+          "$manager" --install "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android

@@ -171,3 +171,7 @@ No license has been selected in this README. Consult the repository owner before
 ---
 
 **ZuNet by AtDev** — Another way to be connected.
+
+## Android Navigator
+
+The native Android client uses Kotlin, WebView and Rust JNI over ZNP v2. See [Android setup and limitations](android/README.md) and [APK builds](https://github.com/Reaccionador2Jeje/ZuNet/actions). The Android client uses explicitly configured peer addresses and local aliases; it does not implement global DNS or mobile hosting yet.

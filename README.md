@@ -67,6 +67,8 @@ With the legacy server running, enter `zu://atdev.zu` and use peer `127.0.0.1:70
 cargo run -- example identity.key
 ```
 
+To run without an interactive shell, use `cargo run -- example identity.key names.tsv zunet.sock --headless`. The node serves directory indexes and rejects unsafe resource paths. Keep the process running while serving.
+
 Run a second node with a different identity file. The node prints its peer ID and listening addresses. On a compatible local network, mDNS can discover peers automatically.
 
 | Command | Description |

@@ -36,12 +36,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
-      - run: cargo install cargo-ndk --locked
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Compile Rust JNI for both ABIs
         working-directory: android/native
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          cargo ndk -t arm64-v8a -t x86_64 -p 24 -o ../app/src/main/jniLibs build --release --lib
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a -t x86_64 --platform 24 -o ../app/src/main/jniLibs build --release --lib
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'

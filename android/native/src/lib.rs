@@ -5,7 +5,7 @@ use libp2p::{identity, multiaddr::Protocol, request_response as rr, swarm::Swarm
 use std::{path::Path, sync::Mutex, time::Duration};
 #[path = "../../../src/wire.rs"]
 mod wire;
-use wire::{Request,Response,PROTOCOL,MAX_FILE};
+use wire::{Request,Response,PROTOCOL,MAX_FILE,resource_path};
 static KEY_LOCK: Mutex<()> = Mutex::new(());
 
 fn key(path: &Path) -> Result<identity::Keypair> {
@@ -33,8 +33,7 @@ fn endpoint(address: &str) -> Result<(Multiaddr,PeerId)> {
     }
 }
 fn resource(path:&str) -> Result<String> {
-    if path.len()>2048 || path.contains('\\') || path.chars().any(char::is_control) || path.split('/').any(|s| s==".." || s==".") { bail!("Invalid resource path"); }
-    Ok(path.trim_start_matches('/').to_owned())
+    resource_path(path).map_err(|e| anyhow!(e))
 }
 pub fn fetch(identity_path:&Path,address:&str,path:&str)->Result<Vec<u8>> {
     let (addr,peer)=endpoint(address)?;
@@ -46,7 +45,8 @@ pub fn fetch(identity_path:&Path,address:&str,path:&str)->Result<Vec<u8>> {
             let mut swarm=libp2p::SwarmBuilder::with_existing_identity(k).with_tokio().with_quic()
                 .with_behaviour(|_| rr::cbor::Behaviour::<Request,Response>::new(
                     [(StreamProtocol::new(PROTOCOL),rr::ProtocolSupport::Outbound)],
-                    rr::Config::default().with_request_timeout(Duration::from_secs(18))))?.build();
+                    rr::Config::default().with_request_timeout(Duration::from_secs(18))))?
+                .with_swarm_config(|cfg| cfg.with_idle_connection_timeout(Duration::from_secs(35))).build();
             swarm.dial(addr)?;
             let mut request_id=None;
             loop {
@@ -55,6 +55,7 @@ pub fn fetch(identity_path:&Path,address:&str,path:&str)->Result<Vec<u8>> {
                         request_id=Some(swarm.behaviour_mut().send_request(&peer,Request{path:path.clone()}));
                     },
                     SwarmEvent::OutgoingConnectionError{error,..} => bail!("Connection failed: {error}"),
+                    SwarmEvent::ConnectionClosed{peer_id,cause,num_established,..} if peer_id==peer && num_established==0 => bail!("Connection closed before response: {cause:?}"),
                     SwarmEvent::Behaviour(rr::Event::Message{peer:p,message:rr::Message::Response{request_id:id,response},..}) if p==peer && Some(id)==request_id => {
                         if let Some(e)=response.error { bail!("Remote node: {e}"); }
                         if response.data.len()>MAX_FILE { bail!("Resource too large"); }
@@ -84,6 +85,15 @@ pub extern "system" fn Java_org_atdev_zunet_NativeCore_fetch(mut env:JNIEnv, _th
         let path=java_string(&mut env,&path)?;
         fetch(Path::new(&identity),&address,&path)
     })).unwrap_or_else(|_|Err(anyhow!("Native network failure")));
+    result_bytes(&mut env,result)
+}
+#[no_mangle]
+pub extern "system" fn Java_org_atdev_zunet_NativeCore_validateEndpoint(mut env:JNIEnv, _this:JObject, address:JString)->jbyteArray {
+    let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let address=java_string(&mut env,&address)?;
+        let (addr,_)=endpoint(&address)?;
+        Ok(addr.to_string().into_bytes())
+    })).unwrap_or_else(|_|Err(anyhow!("Native address validation failed")));
     result_bytes(&mut env,result)
 }
 #[no_mangle]

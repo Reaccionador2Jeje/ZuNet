@@ -182,18 +182,29 @@ class MainActivity : Activity() {
             val n=name.text.toString().trim();val p=peer.text.toString().trim()
             if(!namePattern.matches(n)){name.error="Invalid .zu name";return@setOnClickListener}
             if(!(p.startsWith("/ip4/")||p.startsWith("/ip6/"))||!p.contains("/quic-v1/p2p/")||p.length>512){peer.error="Use the full QUIC multiaddress";return@setOnClickListener}
-            prefs.edit().putString("alias:$n",p).apply();dialog.dismiss()
+            val endpoint = try {
+                String(NativeCore.validateEndpoint(p), Charsets.UTF_8)
+            } catch(e:Exception) {
+                peer.error=e.message ?: "Invalid node address"
+                return@setOnClickListener
+            } catch(e:LinkageError) {
+                peer.error="Native library unavailable"
+                return@setOnClickListener
+            }
+            prefs.edit().putString("alias:$n",endpoint).apply();dialog.dismiss()
             if(destination!=null)go(destination)else go("zu://$n")
         }}
         dialog.show()
     }
     private fun menu(anchor:View){
         val menu=PopupMenu(this,anchor)
-        listOf("Add site","Manage sites","Bookmark page","Bookmarks","My identity","Clear history").forEach{menu.menu.add(it)}
+        listOf("Add site","Manage sites","Copy address","Stop loading","Bookmark page","Bookmarks","My identity","Clear history").forEach{menu.menu.add(it)}
         menu.setOnMenuItemClickListener{item->
             when(item.title.toString()){
                 "Add site"->editSite()
                 "Manage sites"->manageSites()
+                "Copy address"->{val url=address.text.toString();if(url.startsWith("zu://")){(getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("ZuNet address",url));status.text="Address copied"}}
+                "Stop loading"->{browser.stopLoading();status.text="Loading stopped"}
                 "Bookmark page"->{val u=address.text.toString();if(u.startsWith("zu://")){prefs.edit().putStringSet("bookmarks",(prefs.getStringSet("bookmarks",emptySet())?:emptySet()).toSet()+u).apply();status.text="Bookmark saved"}}
                 "Bookmarks"->{val entries=(prefs.getStringSet("bookmarks",emptySet())?:emptySet()).sorted().toTypedArray();AlertDialog.Builder(this).setTitle("Bookmarks").setItems(entries){_,i->go(entries[i])}.setNeutralButton("Clear"){_,_->prefs.edit().remove("bookmarks").apply()}.setNegativeButton("Close",null).show()}
                 "My identity"->{Thread{val result=try{String(NativeCore.identity(keyPath),Charsets.UTF_8)}catch(e:Exception){e.message?:"Unavailable"}catch(e:LinkageError){"Native library unavailable"};runOnUiThread{if(!isFinishing&&!isDestroyed)AlertDialog.Builder(this).setTitle("My PeerID").setMessage(result).setPositiveButton("Copy"){_,_->(getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("PeerID",result))}.setNegativeButton("Close",null).show()}}.start()}

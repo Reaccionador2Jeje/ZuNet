@@ -2,7 +2,7 @@ use anyhow::{Result, anyhow};
 use futures::StreamExt;
 use libp2p::{identity, mdns, kad, identify, request_response as rr, swarm::{NetworkBehaviour, SwarmEvent}, PeerId, StreamProtocol, Multiaddr};
 mod wire;
-use wire::{Request, Response, PROTOCOL, MAX_FILE};
+use wire::{Request, Response, PROTOCOL, MAX_FILE, resource_path};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use std::{path::PathBuf, time::Duration, collections::HashMap};
 mod ipc;
@@ -24,12 +24,17 @@ fn key(path: &PathBuf) -> Result<identity::Keypair> {
     Ok(k)
 }
 async fn file(root: &PathBuf, path: &str) -> Result<Vec<u8>> {
-    let p=root.join(if path.is_empty() { "index.html" } else { path.trim_start_matches('/') });
-    let p=tokio::fs::canonicalize(p).await?;
-    if !p.starts_with(root) || !tokio::fs::metadata(&p).await?.is_file() { return Err(anyhow!("invalid path")); }
+    let relative=resource_path(path).map_err(|e| anyhow!(e))?;
+    let p=tokio::fs::canonicalize(root.join(relative)).await
+        .map_err(|_| anyhow!("resource not found"))?;
+    if !p.starts_with(root) || !tokio::fs::metadata(&p).await.map_err(|_| anyhow!("resource unavailable"))?.is_file() {
+        return Err(anyhow!("invalid path"));
+    }
     use tokio::io::AsyncReadExt;
     let mut b=Vec::new();
-    tokio::fs::File::open(p).await?.take(MAX_FILE as u64+1).read_to_end(&mut b).await?;
+    tokio::fs::File::open(p).await.map_err(|_| anyhow!("resource unavailable"))?
+        .take(MAX_FILE as u64+1).read_to_end(&mut b).await
+        .map_err(|_| anyhow!("resource unavailable"))?;
     if b.len()>MAX_FILE { return Err(anyhow!("file too large")); }
     Ok(b)
 }
@@ -47,7 +52,7 @@ async fn main() -> Result<()> {
             identify: identify::Behaviour::new(identify::Config::new("/zunet/2".into(),k.public())),
             files: rr::cbor::Behaviour::new([(StreamProtocol::new(PROTOCOL),rr::ProtocolSupport::Full)],rr::Config::default().with_request_timeout(Duration::from_secs(20))),
         })
-    })?.build();
+    })?.with_swarm_config(|cfg| cfg.with_idle_connection_timeout(Duration::from_secs(35))).build();
     swarm.listen_on("/ip4/0.0.0.0/udp/0/quic-v1".parse()?)?;
     swarm.behaviour_mut().kad.set_mode(Some(kad::Mode::Server));
     println!("ZuNet peer: {id}\nCommands: dial MULTIADDR | get PEER PATH | find PEER | peers | quit");
@@ -60,6 +65,8 @@ async fn main() -> Result<()> {
     }
     let socket=PathBuf::from(args.get(4).map(String::as_str).unwrap_or("zunet.sock"));
     let _guard=ipc::start(&socket,tx)?;
+    // A service may have no terminal. Explicit headless mode ignores stdin.
+    let headless=args.get(5).is_some_and(|arg| arg=="--headless");
     let mut lines=BufReader::new(tokio::io::stdin()).lines();
     loop { tokio::select! {
         Some(cmd)=rx.recv()=> {
@@ -83,7 +90,7 @@ async fn main() -> Result<()> {
                 },
             }
         },
-        line=lines.next_line()=> {
+        line=lines.next_line(), if !headless=> {
             let Some(line)=line? else {break};
             let mut a=line.splitn(3,' ');
             match a.next().unwrap_or("") {
@@ -97,6 +104,7 @@ async fn main() -> Result<()> {
         },
         event=swarm.select_next_some()=>match event {
             SwarmEvent::NewListenAddr{address,..}=>println!("Listening: {address}/p2p/{id}"),
+            SwarmEvent::ConnectionClosed{peer_id,cause,..}=>eprintln!("Disconnected {peer_id}: {cause:?}"),
             SwarmEvent::Behaviour(BehaviourEvent::Mdns(mdns::Event::Discovered(peers)))=>for (p,a) in peers {
                 swarm.behaviour_mut().kad.add_address(&p,a.clone());
                 let _=swarm.dial(a.with(libp2p::multiaddr::Protocol::P2p(p)));

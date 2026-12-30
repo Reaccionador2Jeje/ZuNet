@@ -67,6 +67,8 @@ With the legacy server running, enter `zu://atdev.zu` and use peer `127.0.0.1:70
 cargo run -- example identity.key
 ```
 
+To run without an interactive shell, use `cargo run -- example identity.key names.tsv zunet.sock --headless`. The node serves directory indexes and rejects unsafe resource paths. Keep the process running while serving.
+
 Run a second node with a different identity file. The node prints its peer ID and listening addresses. On a compatible local network, mDNS can discover peers automatically.
 
 | Command | Description |
@@ -175,3 +177,19 @@ No license has been selected in this README. Consult the repository owner before
 ## Android Navigator
 
 The native Android client uses Kotlin, WebView and Rust JNI over ZNP v2. See [Android setup and limitations](android/README.md) and [APK builds](https://github.com/Reaccionador2Jeje/ZuNet/actions). The Android client uses explicitly configured peer addresses and local aliases; it does not implement global DNS or mobile hosting yet.
+
+
+## First ZuNet portal
+
+The first AtDev portal contains ten linked HTML pages: a directory, project news, learning exercises, publishing guide, glossary and a branching text adventure. No JavaScript or HTTP bridge is required.
+
+From the updated source tree (with the Android transport fix):
+```sh
+python3 tools/serve_portal.py
+```
+
+Keep the node running. On ZuNet Navigator Android, select Menu → Add site, enter the alias `atdev.zu`, and copy the complete LAN QUIC multiaddress printed under Listening (not 127.0.0.1 when using a different device). Then open `zu://atdev.zu`.
+
+This is a real self-hosted ZNP v2 site, **not a globally hosted service**. The laptop and phone must be on a reachable trusted network. There are ten pages on the same node, not ten global domains. The portal stores its persistent node identity under the user's local data directory. Stop with Ctrl+C.
+
+For the legacy desktop navigator use `python3 zunet.py serve sites/portal --name atdev.zu` and connect to `127.0.0.1:7070` instead; it uses a different protocol.

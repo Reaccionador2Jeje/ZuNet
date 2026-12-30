@@ -1,6 +1,7 @@
 """End-to-end ZNP v2 checks against a real, headless desktop node."""
 import pathlib
 import queue
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -14,6 +15,7 @@ with tempfile.TemporaryDirectory() as d:
     site = tmp / "site"
     site.mkdir()
     (site / "docs").mkdir()
+    shutil.copytree(ROOT / "sites/portal", site / "portal")
     (site / "index.html").write_bytes((ROOT / "example/index.html").read_bytes())
     (site / "docs/index.html").write_bytes(b"<h1>Nested document</h1>")
     (site / "style.css").write_bytes(b"body { color: navy; }")
@@ -72,6 +74,9 @@ with tempfile.TemporaryDirectory() as d:
             expect("/docs/", (site / "docs/index.html").read_bytes())
             expect("/style.css", (site / "style.css").read_bytes())
             expect("/binary.dat", binary)
+            for page in sorted((site / "portal").glob("*")):
+                if page.is_file():
+                    expect("/portal/" + page.name, page.read_bytes())
             reject("/missing.html", "resource not found")
             reject("../private.txt", "invalid resource path")
             reject("/escape.txt", "invalid path")
